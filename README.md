@@ -1,181 +1,63 @@
 # AI Chatbot
 
-> Full-stack learning/prototype application combining FastAPI, Streamlit, MongoDB, and Anthropic Claude Sonnet 4.5.
+A Streamlit chat app with a FastAPI backend and MongoDB conversation history. The [backend](backend/server.py) sends the latest **10 messages** from the selected session, in chronological order, along with the new prompt to Claude Sonnet 4.5 through Emergent.
 
-## Overview
+[Quick start](QUICK_START.md) · [Interface screenshot](screenshots/screenshot_chat.jpeg) · [Security checklist](SECURITY.md)
 
-The application provides multi-turn chat sessions with persistent message history.
+## Choose how to run it
 
-The current implementation uses the model identifier:
+| Goal | What you need |
+| --- | --- |
+| Run the offline tests | Python 3.11 and the test dependencies below |
+| Chat with the model | MongoDB, access to the Emergent integration package and a valid API key |
 
-```text
-anthropic / claude-sonnet-4-5-20250929
-```
+### Offline tests
 
-The model is accessed through the `emergentintegrations` library.
-
-## Features
-
-- Create, list, and delete chat sessions
-- Persist sessions and messages in MongoDB
-- Multi-turn context handling
-- Streamlit chat interface
-- FastAPI backend
-- JSON API for chat operations
-- Input-size validation for chat requests
-- Explicit CORS configuration through an environment variable
-
-## Architecture
-
-```text
-Streamlit
-    │
-    ▼
-FastAPI
-    │
-    ├── MongoDB
-    │     ├── chat_sessions
-    │     └── chat_messages
-    │
-    └── emergentintegrations
-            │
-            ▼
-        Claude Sonnet 4.5
-```
-
-For chat requests, the backend loads recent stored messages for the selected session and includes the latest context in the model prompt. Session records and message records are then persisted back to MongoDB.
-
-## Requirements
-
-- Python 3.9+
-- MongoDB reachable from the backend
-- Internet access for the model API and, when applicable, dependency installation
-
-## Setup
-
-### 1. Backend
+Run the following in a fresh Python 3.11 environment from the repository root. This is the dependency set used by [GitHub Actions](.github/workflows/ci.yml).
 
 ```bash
-cd backend
-python -m pip install -r requirements.txt
+python -m pip install fastapi==0.110.1 starlette==0.37.2 pydantic==2.12.5 \
+  motor==3.3.1 pymongo==4.5.0 python-dotenv==1.2.1 httpx==0.28.1 \
+  pytest==9.0.2 requests==2.31.0
+python -m pytest -q
 ```
 
-Create a local `backend/.env` file from the example:
+The [tests](tests/test_app.py) replace MongoDB, the model client and Streamlit with local test doubles. They cover validation, conversation history, session deletion, error handling and UI requests. No real API key is needed.
 
-```env
-MONGO_URL=mongodb://localhost:27017
-DB_NAME=ai_chatbot
-CORS_ORIGINS=http://localhost:8501
-EMERGENT_LLM_KEY=YOUR_EMERGENT_LLM_KEY
-```
+### Live chat
 
-Note: `backend/requirements.txt` pins `emergentintegrations==0.1.0`, which is not published on public PyPI and must be provided by the Emergent runtime or a private package index.
+Follow the [setup guide](QUICK_START.md) to configure `backend/.env` and start FastAPI and Streamlit. The backend requires `emergentintegrations==0.1.0` from the Emergent runtime or a configured private package source. The model identifier in this checkout is `claude-sonnet-4-5-20250929`.
 
-Start FastAPI:
+By default the [launcher](run_streamlit.sh) connects to `http://localhost:8001` and listens on `127.0.0.1:8501`. Override those settings with `BACKEND_URL`, `STREAMLIT_SERVER_ADDRESS` and `STREAMLIT_SERVER_PORT`. The [Streamlit client](streamlit_app.py) waits up to 10 seconds for session operations and 60 seconds for a chat response.
+
+## Send a message
+
+With the backend running, omit `session_id` to start a conversation. This sends a real request to the model and can incur usage charges.
 
 ```bash
-uvicorn server:app --host 0.0.0.0 --port 8001 --reload
+curl -X POST http://localhost:8001/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message":"What is a Python generator?"}'
 ```
 
-The API will be available at `http://localhost:8001`.
+For a follow-up, include the returned `session_id` in the next JSON body. A nonexistent ID returns `404`. Messages must contain non-whitespace text and can be up to 10,000 characters long.
 
-### 2. Streamlit frontend
+| Request | Result |
+| --- | --- |
+| `GET /api/` | Basic API response |
+| `POST /api/chat/sessions` | Create an empty session |
+| `GET /api/chat/sessions` | List up to 1,000 sessions, most recently updated first |
+| `GET /api/chat/sessions/{session_id}/messages` | Read up to 1,000 messages, oldest first |
+| `POST /api/chat` | Send a prompt and receive the assistant reply and session ID |
+| `DELETE /api/chat/sessions/{session_id}` | Remove a session and its messages |
 
-From the repository root:
+For a live integration check, run `python backend_test.py http://localhost:8001` against a disposable test database. The [script](backend_test.py) creates a session, sends messages and deletes test data.
 
-```bash
-python -m pip install -r requirements_streamlit.txt
-streamlit run streamlit_app.py --server.port 8501
-```
+## Privacy and security
 
-Or use the launcher script, which respects `BACKEND_URL` (default `http://localhost:8001`), `STREAMLIT_SERVER_PORT` (default `8501`), and `STREAMLIT_SERVER_ADDRESS` (default `127.0.0.1`):
+Keep this prototype on a trusted local machine. Anyone with access to the API can read or delete shared sessions. There is no user authentication, per-user access control or application-level rate limiting. MongoDB stores chats, and the model provider receives the prompt and recent context. Use sample data.
 
-```bash
-./run_streamlit.sh
-```
-
-The UI will be available at `http://localhost:8501`.
-
-## API
-
-All application routes are under `/api`.
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/api/` | Health-style root response |
-| POST | `/api/chat/sessions` | Create a chat session |
-| GET | `/api/chat/sessions` | List sessions |
-| GET | `/api/chat/sessions/{session_id}/messages` | List messages for a session |
-| POST | `/api/chat` | Send a message and receive an AI response |
-| DELETE | `/api/chat/sessions/{session_id}` | Delete a session and its messages |
-
-Example:
-
-```bash
-curl -X POST http://localhost:8001/api/chat   -H "Content-Type: application/json"   -d '{"message":"Hello!","session_id":"your-session-id"}'
-```
-
-## Security and scope
-
-This is a **learning/prototype application**, not a hardened multi-tenant service.
-
-Current security-related behavior includes:
-
-- API credentials are loaded from environment variables
-- Real secrets are excluded from the current source tree
-- CORS defaults to the local Streamlit origin and can be overridden explicitly
-- Chat input length is bounded
-- Unexpected backend failures are logged while the API returns a generic error
-
-Important limitations remain:
-
-- There is no user authentication or authorization
-- Chat sessions are not bound to a user identity
-- There is no application-level rate limiting
-- The database connection is configured for the deployment environment rather than secured by this repository
-- A credential that was previously committed to Git history must still be considered compromised until it is rotated and historical exposure is removed
-
-See [SECURITY.md](SECURITY.md) for the security checklist.
-
-## Testing
-
-The repository includes offline unit tests in `tests/` (with MongoDB, `emergentintegrations`, and Streamlit mocked so no network access or API keys are required) and a GitHub Actions workflow that runs compilation, shell syntax validation, credential pattern scanning, and `pytest`.
-
-Run the offline unit tests locally (with `fastapi`, `starlette`, `pydantic`, `motor`, `pymongo`, `python-dotenv`, `httpx`, `pytest`, and `requests` installed):
-
-```bash
-pytest -q
-```
-
-For manual end-to-end verification against a running backend and MongoDB instance:
-
-```bash
-python backend_test.py http://localhost:8001
-```
-
-## Project structure
-
-```text
-AI_Chatbot/
-├── backend/
-│   ├── server.py
-│   ├── requirements.txt
-│   └── .env.example
-├── tests/
-│   ├── __init__.py
-│   └── test_app.py
-├── backend_test.py
-├── streamlit_app.py
-├── requirements_streamlit.txt
-├── run_streamlit.sh
-├── QUICK_START.md
-├── PROJECT_REPORT.md
-├── SECURITY.md
-├── LICENSE
-└── README.md
-```
-
-The local `backend/.env` file is configuration, not source-controlled project content.
+Keep credentials in local environment variables or an untracked `backend/.env` file. A credential previously appeared in Git history. Treat it as compromised until revoked or rotated, and follow the [security checklist](SECURITY.md) for historical exposure.
 
 ## License
 
