@@ -1,111 +1,51 @@
-# AI Chatbot - Quick Start Guide
+# Run AI Chatbot locally
 
-## Project Overview
-A full-stack AI chatbot powered by Claude Sonnet 4.5, built with FastAPI (backend) and Streamlit (frontend), featuring multi-turn conversations with context memory and MongoDB persistence.
+To run tests without MongoDB or an API key, use the [offline instructions](README.md#offline-tests).
 
-## Repository Structure
-```
-AI_Chatbot/
-├── backend/
-│   ├── server.py           # FastAPI application
-│   ├── requirements.txt    # Backend dependencies
-│   └── .env.example        # Environment configuration template
-├── tests/                  # Offline unit tests (mocked DB/LLM/Streamlit)
-├── backend_test.py         # Manual end-to-end API smoke script
-├── streamlit_app.py        # Streamlit frontend
-├── requirements_streamlit.txt
-├── run_streamlit.sh        # Streamlit startup script
-├── README.md               # Detailed documentation
-└── PROJECT_REPORT.md       # Complete project report
-```
+## 1. Prepare the environment
 
-## Quick Setup
+Use Python 3.11, a running MongoDB instance and an environment with access to `emergentintegrations==0.1.0`. The backend requires this package from Emergent or a configured private package source.
 
-### Prerequisites
-- Python 3.9+
-- MongoDB running on localhost:27017
+From the repository root in Bash, create a virtual environment and install the backend and frontend dependencies.
 
-### Installation
-
-1. **Install Backend Dependencies**
 ```bash
-cd backend
-python -m pip install -r requirements.txt
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r backend/requirements.txt -r requirements_streamlit.txt
 ```
 
-Note: `emergentintegrations==0.1.0` is not hosted on public PyPI and must be provided by the Emergent runtime or a private package index.
+## 2. Configure the backend
 
-2. **Configure Backend Environment**
-Create `backend/.env` from `backend/.env.example`:
-```bash
-cp .env.example .env
-```
-Set `MONGO_URL`, `DB_NAME`, `CORS_ORIGINS`, and `EMERGENT_LLM_KEY` before starting the backend.
+If you have no local configuration yet, copy [the example](backend/.env.example) to `backend/.env`. Keep the file private.
 
-3. **Install Frontend Dependencies**
 ```bash
-cd ..
-python -m pip install -r requirements_streamlit.txt
+cp -n backend/.env.example backend/.env
 ```
 
-4. **Start Backend Server**
+| Variable | Local setting |
+| --- | --- |
+| `MONGO_URL` | `mongodb://localhost:27017` for a local MongoDB instance |
+| `DB_NAME` | A dedicated database such as `ai_chatbot` |
+| `EMERGENT_LLM_KEY` | A valid private key for model calls |
+| `CORS_ORIGINS` | `http://localhost:8501` by default |
+
+## 3. Start FastAPI
+
+In the same terminal, run the following command from the repository root.
+
 ```bash
-cd backend
-uvicorn server:app --host 0.0.0.0 --port 8001 --reload
+python -m uvicorn backend.server:app --host 127.0.0.1 --port 8001 --reload
 ```
 
-5. **Start Streamlit Frontend**
+Keep the process running. Open [the API docs](http://localhost:8001/docs) to check that FastAPI started.
+
+## 4. Start Streamlit
+
+Open a second terminal at the repository root.
+
 ```bash
-export BACKEND_URL=http://localhost:8001
+source .venv/bin/activate
 ./run_streamlit.sh
 ```
-By default `run_streamlit.sh` binds to `127.0.0.1:8501` (override with `STREAMLIT_SERVER_ADDRESS` and `STREAMLIT_SERVER_PORT`).
 
-6. **Access Application**
-- Frontend: http://localhost:8501
-- API Docs: http://localhost:8001/docs
-
-## Key Features
-- Real-time AI conversations with Claude Sonnet 4.5
-- Multi-turn context memory
-- Multiple chat sessions
-- MongoDB persistence
-- Clean Streamlit UI
-- RESTful API
-
-## Technology Stack
-- **Backend**: FastAPI, Python
-- **Frontend**: Streamlit
-- **Database**: MongoDB
-- **AI**: Claude Sonnet 4.5 (Anthropic)
-
-## API Endpoints
-- `POST /api/chat` - Send message
-- `POST /api/chat/sessions` - Create session
-- `GET /api/chat/sessions` - List sessions
-- `GET /api/chat/sessions/{id}/messages` - Get messages
-- `DELETE /api/chat/sessions/{id}` - Delete session
-
-## Testing
-Run offline unit tests (no MongoDB or API keys required):
-```bash
-pytest -q
-```
-Run the manual end-to-end API smoke test against a live backend and MongoDB instance:
-```bash
-python backend_test.py http://localhost:8001
-```
-
-## Documentation
-- `README.md` - Setup and usage instructions
-- `PROJECT_REPORT.md` - Comprehensive project report with architecture, design decisions, and screenshots
-
-## GitHub Submission
-1. Create GitHub repository
-2. Push all code files
-3. Include README.md (without emojis)
-4. Ensure .env is in .gitignore
-5. Add LICENSE file
-
-## Contact
-For questions or issues, refer to PROJECT_REPORT.md for detailed documentation.
+Open [localhost:8501](http://localhost:8501) and create a chat. Sending a prompt uses the configured model service and may incur charges. Keep private data out of the demo. See [the README](README.md) for session behavior, API requests and limitations.
