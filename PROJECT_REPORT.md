@@ -566,7 +566,7 @@ pip install -r requirements.txt
 Example environment variables (create a local `.env`; never commit real credentials):
 ```env
 MONGO_URL=mongodb://localhost:27017
-DB_NAME=test_database
+DB_NAME=ai_chatbot
 CORS_ORIGINS=http://localhost:8501
 EMERGENT_LLM_KEY=YOUR_EMERGENT_LLM_KEY
 ```
@@ -701,9 +701,9 @@ Using Motor (async MongoDB) because:
 - Separate keys for different environments
 
 #### CORS Configuration
-- Currently allows all origins for development
-- Should be restricted in production
-- Configurable via environment variable
+- Defaults to `http://localhost:8501` for local Streamlit development
+- Automatically disables credentials when configured with wildcard `*`
+- Configurable via the `CORS_ORIGINS` environment variable
 
 #### Input Validation
 - Pydantic models validate all inputs
@@ -907,27 +907,27 @@ Building this AI chatbot provided hands-on experience with cutting-edge AI techn
 ### 15.2 Screenshots
 
 #### Screenshot 1: Home Screen
-![Home Screen](https://github.com/amalbijoy/AI_Chatbotblob/main/screenshots/screenshot_home.jpeg)
+![Home Screen](screenshots/screenshot_home.jpeg)
 - Clean interface with gradient header
 - "New Chat" button prominent in sidebar
 - Welcome message prompts user to start
 
 #### Screenshot 2: Active Chat Session
-![Chat Session](https://github.com/amalbijoy/AI_Chatbotblob/main/screenshots/screenshot_chat.jpeg)
+![Chat Session](screenshots/screenshot_chat.jpeg)
 - User message in left column with avatar
 - AI response in right column with avatar
 - Timestamps for each message
 - Chat input at bottom
 
 #### Screenshot 3: Context Memory Demonstration
-![Context Memory](https://github.com/amalbijoy/AI_Chatbotblob/main/screenshots/screenshot_context.jpeg)
+![Context Memory](screenshots/screenshot_context.jpeg)
 - Follow-up question references previous message
 - AI correctly recalls earlier context
 - Natural conversation flow
 - Timestamps show real-time responses
 
 #### Screenshot 4: Multiple Sessions
-![Session Management](https://github.com/amalbijoy/AI_Chatbotblob/main/screenshots/screenshot_sessions.jpeg)
+![Session Management](screenshots/screenshot_sessions.jpeg)
 - Multiple chat sessions in sidebar
 - Current session highlighted
 - Delete button for each session
@@ -969,7 +969,7 @@ def send_message(message, session_id=None):
 ```env
 # Backend Configuration
 MONGO_URL=mongodb://localhost:27017
-DB_NAME=test_database
+DB_NAME=ai_chatbot
 CORS_ORIGINS=http://localhost:8501
 EMERGENT_LLM_KEY=YOUR_EMERGENT_LLM_KEY
 
