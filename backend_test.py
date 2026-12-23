@@ -5,22 +5,25 @@ Tests all CRUD operations, Claude AI integration, and context memory
 """
 
 import requests
+import os
 import sys
 import json
 import time
 from datetime import datetime
 from typing import Dict, List, Optional
+from urllib.parse import quote
 
 class ChatbotAPITester:
-    def __init__(self, base_url: str = "https://ai-chat-llm.preview.emergentagent.com"):
-        self.base_url = base_url
-        self.api_base = f"{base_url}/api"
+    def __init__(self, base_url: Optional[str] = None):
+        resolved_url = base_url or os.environ.get("BACKEND_URL", "http://localhost:8001")
+        self.base_url = resolved_url.rstrip("/")
+        self.api_base = f"{self.base_url}/api"
         self.tests_run = 0
         self.tests_passed = 0
         self.test_results = []
         self.session_id = None
 
-    def log_test(self, name: str, success: bool, details: str = "", response_data: Dict = None):
+    def log_test(self, name: str, success: bool, details: str = "", response_data: Optional[Dict] = None):
         """Log test results"""
         self.tests_run += 1
         if success:
@@ -127,7 +130,8 @@ class ChatbotAPITester:
     def test_get_messages(self, session_id: str) -> List[Dict]:
         """Test retrieving messages for a session"""
         try:
-            response = requests.get(f"{self.api_base}/chat/sessions/{session_id}/messages", timeout=10)
+            encoded_session_id = quote(str(session_id), safe="")
+            response = requests.get(f"{self.api_base}/chat/sessions/{encoded_session_id}/messages", timeout=10)
             
             if response.status_code == 200:
                 messages = response.json()
@@ -181,7 +185,8 @@ class ChatbotAPITester:
     def test_delete_session(self, session_id: str) -> bool:
         """Test deleting a chat session"""
         try:
-            response = requests.delete(f"{self.api_base}/chat/sessions/{session_id}", timeout=10)
+            encoded_session_id = quote(str(session_id), safe="")
+            response = requests.delete(f"{self.api_base}/chat/sessions/{encoded_session_id}", timeout=10)
             success = response.status_code == 200
             
             if success:
@@ -246,20 +251,21 @@ class ChatbotAPITester:
 
         # Chat functionality tests
         if self.session_id:
-            # Basic message test
-            self.test_send_message("Hello! Can you tell me about yourself?")
-            
-            # Context memory test
-            self.test_context_memory()
-            
-            # Persistence test
-            self.test_mongodb_persistence()
-            
-            # Message retrieval test
-            self.test_get_messages(self.session_id)
-            
-            # Cleanup test
-            self.test_delete_session(self.session_id)
+            try:
+                # Basic message test
+                self.test_send_message("Hello! Can you tell me about yourself?")
+
+                # Context memory test
+                self.test_context_memory()
+
+                # Persistence test
+                self.test_mongodb_persistence()
+
+                # Message retrieval test
+                self.test_get_messages(self.session_id)
+            finally:
+                # Cleanup test
+                self.test_delete_session(self.session_id)
 
         # Print summary
         print("\n" + "=" * 60)
@@ -268,7 +274,8 @@ class ChatbotAPITester:
         print(f"Total Tests: {self.tests_run}")
         print(f"Passed: {self.tests_passed}")
         print(f"Failed: {self.tests_run - self.tests_passed}")
-        print(f"Success Rate: {(self.tests_passed/self.tests_run)*100:.1f}%")
+        success_rate = (self.tests_passed / self.tests_run) * 100 if self.tests_run > 0 else 0.0
+        print(f"Success Rate: {success_rate:.1f}%")
 
         # Print failed tests
         failed_tests = [test for test in self.test_results if not test['success']]
@@ -281,11 +288,13 @@ class ChatbotAPITester:
 
 def main():
     """Main test execution"""
-    tester = ChatbotAPITester()
+    base_url = sys.argv[1] if len(sys.argv) > 1 else None
+    tester = ChatbotAPITester(base_url=base_url)
     success = tester.run_comprehensive_test()
     
     # Save detailed results
-    with open('/app/backend_test_results.json', 'w') as f:
+    results_path = os.environ.get("TEST_RESULTS_PATH", "backend_test_results.json")
+    with open(results_path, 'w') as f:
         json.dump({
             'timestamp': datetime.now().isoformat(),
             'total_tests': tester.tests_run,

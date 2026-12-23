@@ -64,10 +64,12 @@ Create a local `backend/.env` file from the example:
 
 ```env
 MONGO_URL=mongodb://localhost:27017
-DB_NAME=test_database
+DB_NAME=ai_chatbot
 CORS_ORIGINS=http://localhost:8501
 EMERGENT_LLM_KEY=YOUR_EMERGENT_LLM_KEY
 ```
+
+Note: `backend/requirements.txt` pins `emergentintegrations==0.1.0`, which is not published on public PyPI and must be provided by the Emergent runtime or a private package index.
 
 Start FastAPI:
 
@@ -84,6 +86,12 @@ From the repository root:
 ```bash
 python -m pip install -r requirements_streamlit.txt
 streamlit run streamlit_app.py --server.port 8501
+```
+
+Or use the launcher script, which respects `BACKEND_URL` (default `http://localhost:8001`), `STREAMLIT_SERVER_PORT` (default `8501`), and `STREAMLIT_SERVER_ADDRESS` (default `127.0.0.1`):
+
+```bash
+./run_streamlit.sh
 ```
 
 The UI will be available at `http://localhost:8501`.
@@ -131,11 +139,19 @@ See [SECURITY.md](SECURITY.md) for the security checklist.
 
 ## Testing
 
-The repository includes a GitHub Actions workflow that performs Python compilation and checks the current tree for the previously exposed credential pattern.
+The repository includes offline unit tests in `tests/` (with MongoDB, `emergentintegrations`, and Streamlit mocked so no network access or API keys are required) and a GitHub Actions workflow that runs compilation, shell syntax validation, credential pattern scanning, and `pytest`.
 
-Manual API verification can be performed with `curl` against the running backend.
+Run the offline unit tests locally (with `fastapi`, `starlette`, `pydantic`, `motor`, `pymongo`, `python-dotenv`, `httpx`, `pytest`, and `requests` installed):
 
-This repository does not currently claim a comprehensive end-to-end integration test suite.
+```bash
+pytest -q
+```
+
+For manual end-to-end verification against a running backend and MongoDB instance:
+
+```bash
+python backend_test.py http://localhost:8001
+```
 
 ## Project structure
 
@@ -145,8 +161,15 @@ AI_Chatbot/
 │   ├── server.py
 │   ├── requirements.txt
 │   └── .env.example
+├── tests/
+│   ├── __init__.py
+│   └── test_app.py
+├── backend_test.py
 ├── streamlit_app.py
 ├── requirements_streamlit.txt
+├── run_streamlit.sh
+├── QUICK_START.md
+├── PROJECT_REPORT.md
 ├── SECURITY.md
 ├── LICENSE
 └── README.md

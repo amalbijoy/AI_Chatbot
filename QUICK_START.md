@@ -5,16 +5,18 @@ A full-stack AI chatbot powered by Claude Sonnet 4.5, built with FastAPI (backen
 
 ## Repository Structure
 ```
-/app/
+AI_Chatbot/
 ├── backend/
 │   ├── server.py           # FastAPI application
 │   ├── requirements.txt    # Backend dependencies
-│   └── .env               # Environment configuration
+│   └── .env.example        # Environment configuration template
+├── tests/                  # Offline unit tests (mocked DB/LLM/Streamlit)
+├── backend_test.py         # Manual end-to-end API smoke script
 ├── streamlit_app.py        # Streamlit frontend
 ├── requirements_streamlit.txt
 ├── run_streamlit.sh        # Streamlit startup script
-├── README.md              # Detailed documentation
-└── PROJECT_REPORT.md      # Complete project report
+├── README.md               # Detailed documentation
+└── PROJECT_REPORT.md       # Complete project report
 ```
 
 ## Quick Setup
@@ -27,29 +29,39 @@ A full-stack AI chatbot powered by Claude Sonnet 4.5, built with FastAPI (backen
 
 1. **Install Backend Dependencies**
 ```bash
-cd /app/backend
-pip install -r requirements.txt
+cd backend
+python -m pip install -r requirements.txt
 ```
 
-2. **Install Frontend Dependencies**
+Note: `emergentintegrations==0.1.0` is not hosted on public PyPI and must be provided by the Emergent runtime or a private package index.
+
+2. **Configure Backend Environment**
+Create `backend/.env` from `backend/.env.example`:
 ```bash
-cd /app
-pip install -r requirements_streamlit.txt
+cp .env.example .env
+```
+Set `MONGO_URL`, `DB_NAME`, `CORS_ORIGINS`, and `EMERGENT_LLM_KEY` before starting the backend.
+
+3. **Install Frontend Dependencies**
+```bash
+cd ..
+python -m pip install -r requirements_streamlit.txt
 ```
 
-3. **Start Backend Server**
+4. **Start Backend Server**
 ```bash
-cd /app/backend
+cd backend
 uvicorn server:app --host 0.0.0.0 --port 8001 --reload
 ```
 
-4. **Start Streamlit Frontend**
+5. **Start Streamlit Frontend**
 ```bash
 export BACKEND_URL=http://localhost:8001
-streamlit run /app/streamlit_app.py --server.port 8501
+./run_streamlit.sh
 ```
+By default `run_streamlit.sh` binds to `127.0.0.1:8501` (override with `STREAMLIT_SERVER_ADDRESS` and `STREAMLIT_SERVER_PORT`).
 
-5. **Access Application**
+6. **Access Application**
 - Frontend: http://localhost:8501
 - API Docs: http://localhost:8001/docs
 
@@ -75,11 +87,14 @@ streamlit run /app/streamlit_app.py --server.port 8501
 - `DELETE /api/chat/sessions/{id}` - Delete session
 
 ## Testing
-All features tested with 98% success rate:
-- Backend API: 100%
-- Frontend UI: 100%
-- Integration: 100%
-- Context memory: Verified working
+Run offline unit tests (no MongoDB or API keys required):
+```bash
+pytest -q
+```
+Run the manual end-to-end API smoke test against a live backend and MongoDB instance:
+```bash
+python backend_test.py http://localhost:8001
+```
 
 ## Documentation
 - `README.md` - Setup and usage instructions
