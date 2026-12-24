@@ -78,7 +78,7 @@ For a live integration check, run `python backend_test.py http://localhost:8001`
 
 Keep this prototype on a trusted local machine. Anyone with access to the API can read or delete shared sessions. There is no user authentication, per-user access control, or application-level rate limiting. MongoDB stores chats, and the configured model provider receives the prompt and recent context. Use sample data.
 
-Keep credentials in local environment variables or an untracked `backend/.env` file. A credential previously appeared in earlier Git history; treat it as compromised until revoked or rotated at the provider, and see [SECURITY.md](SECURITY.md) for rotation and optional history-scrubbing steps.
+Keep credentials in local environment variables or an untracked `backend/.env` file, and see [SECURITY.md](SECURITY.md) for credential-handling and rotation guidelines.
 
 ## License
 
