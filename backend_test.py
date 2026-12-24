@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 """
 Comprehensive Backend API Testing for AI Chatbot
-Tests all CRUD operations, Claude AI integration, and context memory
+Tests all CRUD operations, LLM integration, and context memory
 """
 
-import requests
+import json
 import os
 import sys
-import json
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, List, Optional
 from urllib.parse import quote
+
+import requests
+
+REQUEST_TIMEOUT = 10
+CHAT_TIMEOUT = 60
+
 
 class ChatbotAPITester:
     def __init__(self, base_url: Optional[str] = None):
@@ -23,7 +28,21 @@ class ChatbotAPITester:
         self.test_results = []
         self.session_id = None
 
-    def log_test(self, name: str, success: bool, details: str = "", response_data: Optional[Dict] = None):
+    @staticmethod
+    def _parse_json(response):
+        """Safely parse a JSON response body, returning (data, error_message)."""
+        try:
+            return response.json(), None
+        except ValueError:
+            return None, "Invalid JSON response"
+
+    def log_test(
+        self,
+        name: str,
+        success: bool,
+        details: str = "",
+        response_data: Optional[Dict] = None,
+    ):
         """Log test results"""
         self.tests_run += 1
         if success:
@@ -31,13 +50,13 @@ class ChatbotAPITester:
             status = "✅ PASS"
         else:
             status = "❌ FAIL"
-        
+
         result = {
             "test_name": name,
             "status": status,
             "success": success,
             "details": details,
-            "response_data": response_data
+            "response_data": response_data,
         }
         self.test_results.append(result)
         print(f"{status} - {name}")
@@ -47,15 +66,60 @@ class ChatbotAPITester:
             print(f"    Response: {response_data}")
 
     def test_api_health(self) -> bool:
-        """Test basic API connectivity"""
+        """Test basic API connectivity on /api/ and /api/health"""
         try:
-            response = requests.get(f"{self.api_base}/", timeout=10)
-            success = response.status_code == 200
-            details = f"Status: {response.status_code}"
-            if success:
-                details += f", Response: {response.json()}"
-            self.log_test("API Health Check", success, details)
-            return success
+            root_response = requests.get(f"{self.api_base}/", timeout=REQUEST_TIMEOUT)
+            if root_response.status_code != 200:
+                self.log_test(
+                    "API Health Check",
+                    False,
+                    f"/api/ status: {root_response.status_code}",
+                    {"text": root_response.text[:300]},
+                )
+                return False
+
+            root_data, root_error = self._parse_json(root_response)
+            if root_error or not isinstance(root_data, dict):
+                self.log_test(
+                    "API Health Check",
+                    False,
+                    f"/api/ returned invalid response: {root_error or 'expected JSON object'}",
+                )
+                return False
+
+            health_response = requests.get(
+                f"{self.api_base}/health", timeout=REQUEST_TIMEOUT
+            )
+            if health_response.status_code != 200:
+                self.log_test(
+                    "API Health Check",
+                    False,
+                    f"/api/health status: {health_response.status_code}",
+                    {"text": health_response.text[:300]},
+                )
+                return False
+
+            health_data, health_error = self._parse_json(health_response)
+            if health_error or not isinstance(health_data, dict):
+                self.log_test(
+                    "API Health Check",
+                    False,
+                    f"/api/health returned invalid response: {health_error or 'expected JSON object'}",
+                )
+                return False
+
+            if health_data.get("status") != "ok":
+                self.log_test(
+                    "API Health Check",
+                    False,
+                    f"/api/health unexpected status: {health_data.get('status')}",
+                    health_data,
+                )
+                return False
+
+            details = f"/api/: {root_data}, /api/health: {health_data}"
+            self.log_test("API Health Check", True, details, health_data)
+            return True
         except Exception as e:
             self.log_test("API Health Check", False, f"Connection error: {str(e)}")
             return False
@@ -63,19 +127,38 @@ class ChatbotAPITester:
     def test_create_session(self) -> bool:
         """Test creating a new chat session"""
         try:
-            response = requests.post(f"{self.api_base}/chat/sessions", timeout=10)
-            success = response.status_code == 200
-            
-            if success:
-                data = response.json()
-                self.session_id = data.get('session_id')
+            response = requests.post(
+                f"{self.api_base}/chat/sessions", timeout=REQUEST_TIMEOUT
+            )
+            if response.status_code == 200:
+                data, parse_error = self._parse_json(response)
+                if parse_error or not isinstance(data, dict):
+                    self.log_test(
+                        "Create Chat Session",
+                        False,
+                        parse_error or "Unexpected response format: expected JSON object",
+                    )
+                    return False
+                session_id = data.get("session_id")
+                if not isinstance(session_id, str) or not session_id.strip():
+                    self.log_test(
+                        "Create Chat Session",
+                        False,
+                        "Response missing valid session_id",
+                        data,
+                    )
+                    return False
+                self.session_id = session_id
                 details = f"Created session: {self.session_id}"
                 self.log_test("Create Chat Session", True, details, data)
                 return True
             else:
-                self.log_test("Create Chat Session", False, 
-                            f"Status: {response.status_code}", 
-                            {"text": response.text})
+                self.log_test(
+                    "Create Chat Session",
+                    False,
+                    f"Status: {response.status_code}",
+                    {"text": response.text[:300]},
+                )
                 return False
         except Exception as e:
             self.log_test("Create Chat Session", False, f"Error: {str(e)}")
@@ -84,44 +167,83 @@ class ChatbotAPITester:
     def test_get_sessions(self) -> bool:
         """Test retrieving all chat sessions"""
         try:
-            response = requests.get(f"{self.api_base}/chat/sessions", timeout=10)
-            success = response.status_code == 200
-            
-            if success:
-                sessions = response.json()
+            response = requests.get(
+                f"{self.api_base}/chat/sessions", timeout=REQUEST_TIMEOUT
+            )
+            if response.status_code == 200:
+                sessions, parse_error = self._parse_json(response)
+                if parse_error or not isinstance(sessions, list):
+                    self.log_test(
+                        "Get Chat Sessions",
+                        False,
+                        parse_error or "Unexpected response format: expected JSON list",
+                    )
+                    return False
                 details = f"Retrieved {len(sessions)} sessions"
-                self.log_test("Get Chat Sessions", True, details, {"count": len(sessions)})
+                self.log_test(
+                    "Get Chat Sessions", True, details, {"count": len(sessions)}
+                )
                 return True
             else:
-                self.log_test("Get Chat Sessions", False, 
-                            f"Status: {response.status_code}", 
-                            {"text": response.text})
+                self.log_test(
+                    "Get Chat Sessions",
+                    False,
+                    f"Status: {response.status_code}",
+                    {"text": response.text[:300]},
+                )
                 return False
         except Exception as e:
             self.log_test("Get Chat Sessions", False, f"Error: {str(e)}")
             return False
 
-    def test_send_message(self, message: str, session_id: Optional[str] = None) -> Dict:
+    def test_send_message(
+        self, message: str, session_id: Optional[str] = None
+    ) -> Dict:
         """Test sending a message to the chatbot"""
         try:
             payload = {
                 "message": message,
-                "session_id": session_id or self.session_id
+                "session_id": session_id or self.session_id,
             }
-            
+
             print(f"    Sending message: '{message}'")
-            response = requests.post(f"{self.api_base}/chat", json=payload, timeout=30)
-            
+            response = requests.post(
+                f"{self.api_base}/chat", json=payload, timeout=CHAT_TIMEOUT
+            )
+
             if response.status_code == 200:
-                data = response.json()
-                assistant_msg = data.get('assistant_message', '')[:100] + "..." if len(data.get('assistant_message', '')) > 100 else data.get('assistant_message', '')
+                data, parse_error = self._parse_json(response)
+                if parse_error or not isinstance(data, dict):
+                    self.log_test(
+                        "Send Message",
+                        False,
+                        parse_error or "Unexpected response format: expected JSON object",
+                    )
+                    return {}
+                raw_assistant_msg = data.get("assistant_message")
+                if not isinstance(raw_assistant_msg, str):
+                    self.log_test(
+                        "Send Message",
+                        False,
+                        "Response missing valid assistant_message",
+                        data,
+                    )
+                    return {}
+                assistant_msg = (
+                    raw_assistant_msg[:100] + "..."
+                    if len(raw_assistant_msg) > 100
+                    else raw_assistant_msg
+                )
                 details = f"AI Response: {assistant_msg}"
                 self.log_test("Send Message", True, details, data)
                 return data
             else:
-                self.log_test("Send Message", False, 
-                            f"Status: {response.status_code}", 
-                            {"text": response.text})
+                self.log_test(
+                    "Send Message",
+                    False,
+                    f"Status: {response.status_code}",
+                    {"text": response.text[:300]},
+                )
                 return {}
         except Exception as e:
             self.log_test("Send Message", False, f"Error: {str(e)}")
@@ -131,17 +253,32 @@ class ChatbotAPITester:
         """Test retrieving messages for a session"""
         try:
             encoded_session_id = quote(str(session_id), safe="")
-            response = requests.get(f"{self.api_base}/chat/sessions/{encoded_session_id}/messages", timeout=10)
-            
+            response = requests.get(
+                f"{self.api_base}/chat/sessions/{encoded_session_id}/messages",
+                timeout=REQUEST_TIMEOUT,
+            )
+
             if response.status_code == 200:
-                messages = response.json()
+                messages, parse_error = self._parse_json(response)
+                if parse_error or not isinstance(messages, list):
+                    self.log_test(
+                        "Get Session Messages",
+                        False,
+                        parse_error or "Unexpected response format: expected JSON list",
+                    )
+                    return []
                 details = f"Retrieved {len(messages)} messages for session {session_id}"
-                self.log_test("Get Session Messages", True, details, {"count": len(messages)})
+                self.log_test(
+                    "Get Session Messages", True, details, {"count": len(messages)}
+                )
                 return messages
             else:
-                self.log_test("Get Session Messages", False, 
-                            f"Status: {response.status_code}", 
-                            {"text": response.text})
+                self.log_test(
+                    "Get Session Messages",
+                    False,
+                    f"Status: {response.status_code}",
+                    {"text": response.text[:300]},
+                )
                 return []
         except Exception as e:
             self.log_test("Get Session Messages", False, f"Error: {str(e)}")
@@ -169,10 +306,10 @@ class ChatbotAPITester:
                 return False
 
             # Check if AI response contains context from first message
-            ai_response = response2.get('assistant_message', '').lower()
-            has_name = 'alice' in ai_response
-            has_preference = 'pizza' in ai_response
-            
+            ai_response = str(response2.get("assistant_message") or "").lower()
+            has_name = "alice" in ai_response
+            has_preference = "pizza" in ai_response
+
             success = has_name and has_preference
             details = f"AI remembered name: {has_name}, preference: {has_preference}"
             self.log_test("Context Memory Test", success, details)
@@ -186,17 +323,30 @@ class ChatbotAPITester:
         """Test deleting a chat session"""
         try:
             encoded_session_id = quote(str(session_id), safe="")
-            response = requests.delete(f"{self.api_base}/chat/sessions/{encoded_session_id}", timeout=10)
-            success = response.status_code == 200
-            
-            if success:
+            response = requests.delete(
+                f"{self.api_base}/chat/sessions/{encoded_session_id}",
+                timeout=REQUEST_TIMEOUT,
+            )
+
+            if response.status_code == 200:
+                data, parse_error = self._parse_json(response)
+                if parse_error or not isinstance(data, dict):
+                    self.log_test(
+                        "Delete Chat Session",
+                        False,
+                        parse_error or "Unexpected response format: expected JSON object",
+                    )
+                    return False
                 details = f"Deleted session: {session_id}"
-                self.log_test("Delete Chat Session", True, details)
+                self.log_test("Delete Chat Session", True, details, data)
                 return True
             else:
-                self.log_test("Delete Chat Session", False, 
-                            f"Status: {response.status_code}", 
-                            {"text": response.text})
+                self.log_test(
+                    "Delete Chat Session",
+                    False,
+                    f"Status: {response.status_code}",
+                    {"text": response.text[:300]},
+                )
                 return False
         except Exception as e:
             self.log_test("Delete Chat Session", False, f"Error: {str(e)}")
@@ -223,9 +373,17 @@ class ChatbotAPITester:
                 return False
 
             # Check if our test message is in the retrieved messages
-            user_messages = [msg for msg in messages if msg['role'] == 'user']
-            found_message = any(test_message in msg['content'] for msg in user_messages)
-            
+            user_messages = [
+                msg
+                for msg in messages
+                if isinstance(msg, dict) and msg.get("role") == "user"
+            ]
+            found_message = any(
+                isinstance(msg.get("content"), str)
+                and test_message in msg.get("content", "")
+                for msg in user_messages
+            )
+
             success = found_message
             details = f"Message persisted in MongoDB: {found_message}"
             self.log_test("MongoDB Persistence Test", success, details)
@@ -274,36 +432,48 @@ class ChatbotAPITester:
         print(f"Total Tests: {self.tests_run}")
         print(f"Passed: {self.tests_passed}")
         print(f"Failed: {self.tests_run - self.tests_passed}")
-        success_rate = (self.tests_passed / self.tests_run) * 100 if self.tests_run > 0 else 0.0
+        success_rate = (
+            (self.tests_passed / self.tests_run) * 100 if self.tests_run > 0 else 0.0
+        )
         print(f"Success Rate: {success_rate:.1f}%")
 
         # Print failed tests
-        failed_tests = [test for test in self.test_results if not test['success']]
+        failed_tests = [test for test in self.test_results if not test.get("success")]
         if failed_tests:
             print("\n❌ FAILED TESTS:")
             for test in failed_tests:
-                print(f"  - {test['test_name']}: {test['details']}")
+                print(f"  - {test.get('test_name')}: {test.get('details')}")
 
         return self.tests_passed == self.tests_run
+
 
 def main():
     """Main test execution"""
     base_url = sys.argv[1] if len(sys.argv) > 1 else None
     tester = ChatbotAPITester(base_url=base_url)
     success = tester.run_comprehensive_test()
-    
+
     # Save detailed results
     results_path = os.environ.get("TEST_RESULTS_PATH", "backend_test_results.json")
-    with open(results_path, 'w') as f:
-        json.dump({
-            'timestamp': datetime.now().isoformat(),
-            'total_tests': tester.tests_run,
-            'passed_tests': tester.tests_passed,
-            'success_rate': (tester.tests_passed/tester.tests_run)*100 if tester.tests_run > 0 else 0,
-            'test_results': tester.test_results
-        }, f, indent=2)
-    
+    with open(results_path, "w", encoding="utf-8") as f:
+        json.dump(
+            {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "total_tests": tester.tests_run,
+                "passed_tests": tester.tests_passed,
+                "success_rate": (
+                    (tester.tests_passed / tester.tests_run) * 100
+                    if tester.tests_run > 0
+                    else 0
+                ),
+                "test_results": tester.test_results,
+            },
+            f,
+            indent=2,
+        )
+
     return 0 if success else 1
+
 
 if __name__ == "__main__":
     sys.exit(main())
